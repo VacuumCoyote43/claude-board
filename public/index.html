@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Board</title>
+<style>
+:root { --bg:#f6f5f2; --panel:#fff; --ink:#1d1d1b; --muted:#6b6a66; --line:#e3e1db; --accent:#c96442;
+  --run:#2f7de1; --wait:#d99a00; --err:#cc3b3b; --ok:#2e9c5a; }
+@media (prefers-color-scheme: dark) { :root { --bg:#191918; --panel:#232321; --ink:#ecebe7; --muted:#9a998f; --line:#38372f; } }
+* { box-sizing:border-box }
+body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+header { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--line); }
+header h1 { font-size:17px; margin:0; } header .sp { flex:1 }
+main { display:grid; grid-template-columns: 1fr 1fr 1.2fr; gap:16px; padding:16px 20px; height:calc(100vh - 56px); }
+.col { background:var(--panel); border:1px solid var(--line); border-radius:10px; display:flex; flex-direction:column; min-height:0; }
+.col h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0; padding:12px 14px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:8px }
+.col h2 .sp { flex:1 }
+.list { overflow:auto; padding:10px; display:flex; flex-direction:column; gap:8px; }
+.card { border:1px solid var(--line); border-radius:8px; padding:10px; background:var(--bg); cursor:pointer; }
+.card:hover { border-color:var(--accent); }
+.card .t { font-weight:600 } .card .m { color:var(--muted); font-size:12px; margin-top:4px; display:flex; gap:8px; align-items:center }
+.dot { width:8px; height:8px; border-radius:50%; display:inline-block }
+.running .dot{background:var(--run); animation:p 1s infinite} .waiting .dot{background:var(--wait)} .error .dot{background:var(--err)}
+.starting .dot,.stopped .dot{background:var(--muted)}
+@keyframes p { 50% { opacity:.3 } }
+button { font:inherit; border:1px solid var(--line); background:var(--panel); color:var(--ink); border-radius:6px; padding:5px 10px; cursor:pointer }
+button.primary { background:var(--accent); color:#fff; border-color:var(--accent) }
+input, textarea, select { font:inherit; width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink) }
+textarea { min-height:80px; resize:vertical }
+label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px }
+dialog { border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--ink); width:min(560px, 92vw); padding:18px }
+dialog::backdrop { background:#0006 }
+.row { display:flex; gap:8px; justify-content:flex-end; margin-top:14px }
+#drawer { position:fixed; top:0; right:0; bottom:0; width:min(760px, 100vw); background:var(--panel); border-left:1px solid var(--line);
+  display:none; flex-direction:column; box-shadow:-10px 0 30px #0002 }
+#drawer.open { display:flex }
+#drawer header { flex-wrap:wrap }
+#log { flex:1; overflow:auto; padding:14px 18px; display:flex; flex-direction:column; gap:10px }
+.ev { white-space:pre-wrap; word-break:break-word; }
+.ev.user { align-self:flex-end; background:var(--accent); color:#fff; padding:8px 12px; border-radius:10px; max-width:85% }
+.ev.tool, .ev.tool_result { font:12px ui-monospace, monospace; color:var(--muted); border-left:3px solid var(--line); padding-left:8px; max-height:160px; overflow:auto }
+.ev.tool_result.err { border-color:var(--err) }
+.ev.result { font-size:12px; color:var(--ok) } .ev.error { color:var(--err) }
+#composer { display:flex; gap:8px; padding:12px 18px; border-top:1px solid var(--line) }
+#composer textarea { min-height:44px }
+pre.diff { font:12px ui-monospace, monospace; white-space:pre; overflow:auto; max-height:70vh; background:var(--bg); padding:10px; border-radius:6px }
+.empty { color:var(--muted); padding:10px; font-size:13px }
+.checks { display:flex; flex-wrap:wrap; gap:6px; max-height:180px; overflow:auto }
+.checks label, .checks .badge { margin:0; display:flex; gap:5px; align-items:center; color:var(--ink); font-size:13px;
+  border:1px solid var(--line); border-radius:6px; padding:3px 8px; background:var(--bg) }
+.checks input { width:auto }
+table.map { width:100%; border-collapse:collapse } table.map td { padding:4px 6px; border-bottom:1px solid var(--line) }
+table.map td:first-child { white-space:nowrap; font-weight:600 }
+.card.ineligible { opacity:.55 } .badge.warn { color:var(--err); border-color:var(--err) }
+.badge { font-size:11px; border:1px solid var(--line); border-radius:10px; padding:0 6px }
+@media (max-width: 900px) { main { grid-template-columns:1fr; height:auto } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Claude Board</h1><span class="sp"></span>
+  <label style="margin:0; display:flex; gap:6px; align-items:center"><input type="checkbox" id="onlyEligible" style="width:auto"> Solo con repo</label>
+  <button id="openRepos">⚙ Repos</button>
+</header>
+<main>
+  <section class="col"><h2>Jira <span class="sp"></span><button id="jiraRefresh">↻</button></h2><div id="jira" class="list"></div></section>
+  <section class="col"><h2>Mis tarjetas <span class="sp"></span><button id="newCard">+ Nueva</button></h2><div id="mine" class="list"></div></section>
+  <section class="col"><h2>Sesiones de Claude</h2><div id="sessions" class="list"></div></section>
+</main>
+
+<dialog id="cardDlg"><form method="dialog">
+  <h3 style="margin-top:0">Tarjeta</h3>
+  <label>Título</label><input name="title" required>
+  <label>Descripción</label><textarea name="description"></textarea>
+  <label>Repos — sin repo no se puede mandar a Claude</label><div id="cardRepos" class="checks"></div>
+  <label>Estado</label>
+  <select name="status"><option value="todo">Por hacer</option><option value="doing">En progreso</option><option value="review">En revisión</option><option value="done">Hecho</option></select>
+  <div class="row"><button value="del" id="delCard">Borrar</button><span style="flex:1"></span><button value="cancel">Cancelar</button><button class="primary" value="save">Guardar</button></div>
+</form></dialog>
+
+<dialog id="sendDlg"><form method="dialog">
+  <h3 style="margin-top:0">Mandar a Claude</h3>
+  <div id="sendTitle" style="font-weight:600"></div>
+  <label>Repos de la tarjeta (se crea un worktree por repo)</label><input name="repo" readonly>
+  <label>Instrucciones extra</label><textarea name="instructions" placeholder="Opcional"></textarea>
+  <label>Permisos</label>
+  <select name="permissionMode">
+    <option value="acceptEdits">acceptEdits (edita archivos sin preguntar)</option>
+    <option value="plan">plan (solo planifica)</option>
+    <option value="bypassPermissions">bypassPermissions (todo, incluido shell)</option>
+    <option value="default">default</option>
+  </select>
+  <label>Modelo (vacío = por defecto)</label><input name="model" placeholder="claude-opus-5-5">
+  <div class="row"><button value="cancel">Cancelar</button><button class="primary" value="send">Lanzar sesión</button></div>
+</form></dialog>
+
+<dialog id="reposDlg" style="width:min(720px,95vw)"><form method="dialog">
+  <h3 style="margin-top:0">Repos</h3>
+  <label>Carpeta donde están tus repos</label>
+  <div style="display:flex; gap:8px"><input id="reposRoot" placeholder="C:\code"><button type="button" id="scanRepos">Escanear</button></div>
+  <div id="reposErr" class="empty" style="color:var(--err)"></div>
+  <label id="reposCount">Repos encontrados</label>
+  <div id="reposList" class="checks"></div>
+  <label>Campo “Repo” de Jira → repo local</label>
+  <table id="mapTable" class="map"></table>
+  <div class="row"><button value="cancel">Cancelar</button><button class="primary" value="save">Guardar</button></div>
+</form></dialog>
+
+<dialog id="diffDlg" style="width:min(1000px,95vw)"><form method="dialog">
+  <h3 style="margin-top:0">Cambios en el worktree</h3><pre class="diff" id="diffOut"></pre>
+  <div class="row"><button>Cerrar</button></div>
+</form></dialog>
+
+<aside id="drawer">
+  <header>
+    <span class="dot" id="dStatus"></span><strong id="dTitle"></strong><span class="sp"></span>
+    <button id="dDiff">Ver cambios</button><button id="dStop">Interrumpir</button>
+    <button id="dDelete">Eliminar</button><button id="dClose">✕</button>
+    <div id="dMeta" style="width:100%; font-size:12px; color:var(--muted)"></div>
+  </header>
+  <div id="log"></div>
+  <div id="composer"><textarea id="msg" placeholder="Escríbele a esta sesión… (Ctrl+Enter)"></textarea><button class="primary" id="send">Enviar</button></div>
+</aside>
+<script src="app.js"></script>
+</body>
+</html>
